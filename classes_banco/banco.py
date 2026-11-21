@@ -70,6 +70,25 @@ class Banco:
 
         self.__contas.append(conta)
         return True
+    
+    def remover_cliente(self, cpf: str) -> bool:
+        '''
+        Remove um cliente do banco, junto com todas as suas contas, desde que o
+        cliente exista e todas as suas contas estejam com saldo zerado.
+        '''
+        cpf_limpo = re.sub(r'\D', '', cpf)
+        cliente = next((c for c in self.__clientes if c.cpf.numero == cpf_limpo), None)
+        if cliente is None:
+            return False
+
+        if any(conta.saldo != 0.0 for conta in cliente.contas):
+            return False
+
+        for conta in cliente.contas:
+            if conta in self.__contas:
+                self.__contas.remove(conta)
+        self.__clientes.remove(cliente)
+        return True
 
     def remover_conta(self, id_conta: str) -> bool:
         '''

@@ -239,6 +239,7 @@ class SistemaCLI:
             print("2. Abrir Conta para Cliente")
             print("3. Encerrar Conta")
             print("4. Gerar Relatório Bancário")
+            print("5. Remover Cliente")
             print("0. Desconectar (Logout)")
             print("------------------------------------------")
             opcao = input("Escolha uma opção: ").strip()
@@ -253,6 +254,8 @@ class SistemaCLI:
                 self.__limpar_tela()
                 print(gerente.gerar_relatorio_bancario(self.__banco))
                 self.__pausar()
+            elif opcao == "5":
+                self.__acao_remover_cliente(gerente)
             elif opcao == "0":
                 break
             else:
@@ -281,6 +284,33 @@ class SistemaCLI:
             print(f"\n[✓] Cliente {nome} cadastrado com sucesso!")
         else:
             print("\n[!] Falha ao cadastrar cliente.")
+        self.__pausar()
+
+    def __acao_remover_cliente(self, gerente: Gerente) -> None:
+        '''
+        Solicita o CPF e remove o cliente (e suas contas) caso todas estejam com saldo zerado.
+        '''
+        self.__limpar_tela()
+        print("=== REMOVER CLIENTE ===")
+        cpf_str = self.__ler_texto_obrigatorio("Informe o CPF do cliente a remover: ")
+        usuario = self.__banco.buscar_usuario(cpf_str)
+
+        if not isinstance(usuario, Cliente):
+            print("\n[!] Cliente não encontrado com este CPF.")
+            self.__pausar()
+            return
+
+        confirmacao = input(f"Remover {usuario.nome} e todas as suas contas? (s/n): ").strip().lower()
+        if confirmacao != "s":
+            print("\nOperação cancelada.")
+            self.__pausar()
+            return
+
+        if gerente.remover_cliente(self.__banco, cpf_str):
+            self.__persistencia.salvar(self.__banco)
+            print(f"\n[✓] Cliente {usuario.nome} removido com sucesso!")
+        else:
+            print("\n[!] Não foi possível remover. Todas as contas do cliente precisam estar com saldo zerado.")
         self.__pausar()
 
     def __acao_abrir_conta(self, gerente: Gerente) -> None:

@@ -129,6 +129,12 @@ class Gerente(Usuario):
         '''
         return banco.add_cliente(cliente)
 
+    def remover_cliente(self, banco: Banco, cpf: str) -> bool:
+        '''
+        Remove um cliente (e suas contas) do banco, desde que todas as contas estejam zeradas.
+        '''
+        return banco.remover_cliente(cpf)
+    
     def abrir_conta(
         self,
         banco: Banco,
