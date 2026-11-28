@@ -1,6 +1,6 @@
 '''
 Ponto de entrada principal da aplicação do sistema bancário.
-Inicializa a persistência, carrega o banco de dados e executa a interface CLI.
+Inicializa a persistência, carrega o banco de dados e executa a interface gráfica (GUI).
 '''
 
 from classes_banco import (
@@ -13,7 +13,7 @@ from classes_banco import (
     Saque
 )
 from persistencia import PersistenciaBanco
-from cli import SistemaCLI
+from gui import SistemaGUI
 
 
 def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> None:
@@ -25,7 +25,8 @@ def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> Non
         return
 
     # 1. Criação de Gerente padrão (CPF matematicamente válido)
-    end_gerente = Endereco("Av. Paulista", "1000", "Bela Vista", "São Paulo", "SP", "01310-100")
+    end_gerente = Endereco("Av. Paulista", "1000",
+                           "Bela Vista", "São Paulo", "SP", "01310-100")
     gerente = Gerente(
         nome="Carlos Silva (Gerente)",
         cpf=CPF("52998224725"),
@@ -38,7 +39,8 @@ def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> Non
     banco.add_gerente(gerente)
 
     # 2. Criação do Cliente 1 (com Conta Corrente e Conta Poupança)
-    end_cli1 = Endereco("Rua das Flores", "123", "Centro", "Itabuna", "BA", "45600-000")
+    end_cli1 = Endereco("Rua das Flores", "123", "Centro",
+                        "Itabuna", "BA", "45600-000")
     cliente1 = Cliente(
         nome="Ana Souza",
         cpf=CPF("11144477735"),
@@ -49,8 +51,10 @@ def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> Non
     )
     gerente.cadastrar_cliente(banco, cliente1)
 
-    conta_c1 = gerente.abrir_conta(banco, cliente1, id_conta="1001-C", tipo="corrente")
-    conta_p1 = gerente.abrir_conta(banco, cliente1, id_conta="1001-P", tipo="poupanca")
+    conta_c1 = gerente.abrir_conta(
+        banco, cliente1, id_conta="1001-C", tipo="corrente")
+    conta_p1 = gerente.abrir_conta(
+        banco, cliente1, id_conta="1001-P", tipo="poupanca")
 
     if conta_c1 is not None:
         cliente1.realizar_operacao(conta_c1, Deposito(1500.00))
@@ -59,7 +63,8 @@ def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> Non
         cliente1.realizar_operacao(conta_p1, Deposito(500.00))
 
     # 3. Criação do Cliente 2 (para testar Transferências entre contas)
-    end_cli2 = Endereco("Rua Sete de Setembro", "45", "Barra", "Salvador", "BA", "40000-000")
+    end_cli2 = Endereco("Rua Sete de Setembro", "45",
+                        "Barra", "Salvador", "BA", "40000-000")
     cliente2 = Cliente(
         nome="Bruno Oliveira",
         cpf=CPF("12345678909"),
@@ -69,7 +74,8 @@ def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> Non
         endereco=end_cli2
     )
     gerente.cadastrar_cliente(banco, cliente2)
-    conta_c2 = gerente.abrir_conta(banco, cliente2, id_conta="2002-C", tipo="corrente")
+    conta_c2 = gerente.abrir_conta(
+        banco, cliente2, id_conta="2002-C", tipo="corrente")
 
     if conta_c2 is not None:
         cliente2.realizar_operacao(conta_c2, Deposito(800.00))
@@ -80,17 +86,19 @@ def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> Non
 
 def main() -> None:
     '''
-    Função principal que orquestra o carregamento dos dados e início do sistema.
+    Função principal que orquestra o carregamento dos dados e início da interface gráfica.
     '''
-    persistencia = PersistenciaBanco(diretorio="data", nome_arquivo="banco.pkl")
-    banco = persistencia.carregar(nome_banco_padrao="Banco Grêmio (fuck Inter)")
+    persistencia = PersistenciaBanco(
+        diretorio="data", nome_arquivo="banco.pkl")
+    banco = persistencia.carregar(
+        nome_banco_padrao="Banco Grêmio")
 
     # Cria dados de teste se for a primeira execução
     popular_dados_iniciais(banco, persistencia)
 
-    sistema_cli = SistemaCLI(banco=banco, persistencia=persistencia)
+    sistema_gui = SistemaGUI(banco=banco, persistencia=persistencia)
     try:
-        sistema_cli.iniciar()
+        sistema_gui.iniciar()
     except KeyboardInterrupt:
         persistencia.salvar(banco)
         print("\n\n[!] Interrupção detectada. Dados salvos com segurança.")

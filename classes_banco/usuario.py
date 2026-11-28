@@ -15,6 +15,7 @@ class Usuario(ABC):
     Classe abstrata que representa um usuário genérico do sistema bancário.
     Mantém os dados cadastrais protegidos e a senha estritamente privada.
     '''
+
     def __init__(
         self,
         nome: str,
@@ -24,7 +25,7 @@ class Usuario(ABC):
         senha: str,
         endereco: Endereco
     ):
-        self._nome: str = nome
+        self._nome: str = nome.strip().title()
         self._cpf: CPF = cpf
         self._email: str = email
         self._data_nascimento: str = data_nascimento
@@ -63,6 +64,7 @@ class Cliente(Usuario):
     Subclasse de Usuario que representa um cliente do banco.
     Gerencia a lista privada de contas associadas ao cliente e a execução de operações.
     '''
+
     def __init__(
         self,
         nome: str,
@@ -106,6 +108,7 @@ class Gerente(Usuario):
     Subclasse de Usuario que representa um gerente (administrador) do banco.
     Possui permissões para cadastrar clientes, abrir/encerrar contas e emitir relatórios.
     '''
+
     def __init__(
         self,
         nome: str,
@@ -134,7 +137,7 @@ class Gerente(Usuario):
         Remove um cliente (e suas contas) do banco, desde que todas as contas estejam zeradas.
         '''
         return banco.remover_cliente(cpf)
-    
+
     def abrir_conta(
         self,
         banco: Banco,
@@ -146,7 +149,7 @@ class Gerente(Usuario):
         Cria uma nova conta (corrente ou poupança), vincula ao cliente e registra no banco.
         '''
         # Garante que o cliente está cadastrado no banco
-        if banco.buscar_usuario(cliente.cpf.numero) is None:
+        if banco.buscar_cliente(cliente.cpf.numero) is None:
             banco.add_cliente(cliente)
 
         tipo_normalizado = tipo.strip().lower()

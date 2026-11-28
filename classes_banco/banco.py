@@ -10,6 +10,7 @@ class Banco:
     Representa a instituição bancária que centraliza o gerenciamento de clientes,
     gerentes e contas. Protege suas coleções internas com atributos privados.
     '''
+
     def __init__(self, nome_do_banco: str):
         self.__nome_do_banco: str = nome_do_banco
         self.__clientes: List[Cliente] = []
@@ -33,26 +34,22 @@ class Banco:
         return list(self.__contas)
 
     def add_cliente(self, cliente: Cliente) -> bool:
-        '''
-        Adiciona um novo cliente ao banco caso o CPF seja válido e ainda não esteja cadastrado.
-        '''
         if not isinstance(cliente, Cliente) or not cliente.cpf.validar():
             return False
 
-        if self.buscar_usuario(cliente.cpf.numero) is not None:
+        # Verifica duplicidade apenas entre clientes
+        if self.buscar_cliente(cliente.cpf.numero) is not None:
             return False
 
         self.__clientes.append(cliente)
         return True
 
     def add_gerente(self, gerente: Gerente) -> bool:
-        '''
-        Adiciona um novo gerente ao banco caso o CPF seja válido e ainda não esteja cadastrado.
-        '''
         if not isinstance(gerente, Gerente) or not gerente.cpf.validar():
             return False
 
-        if self.buscar_usuario(gerente.cpf.numero) is not None:
+        # Verifica duplicidade apenas entre gerentes
+        if self.buscar_gerente(gerente.cpf.numero) is not None:
             return False
 
         self.__gerentes.append(gerente)
@@ -70,14 +67,15 @@ class Banco:
 
         self.__contas.append(conta)
         return True
-    
+
     def remover_cliente(self, cpf: str) -> bool:
         '''
         Remove um cliente do banco, junto com todas as suas contas, desde que o
         cliente exista e todas as suas contas estejam com saldo zerado.
         '''
         cpf_limpo = re.sub(r'\D', '', cpf)
-        cliente = next((c for c in self.__clientes if c.cpf.numero == cpf_limpo), None)
+        cliente = next(
+            (c for c in self.__clientes if c.cpf.numero == cpf_limpo), None)
         if cliente is None:
             return False
 
@@ -122,4 +120,24 @@ class Banco:
         for conta in self.__contas:
             if conta.id == id_conta:
                 return conta
+        return None
+
+    def buscar_cliente(self, cpf: str) -> Optional[Cliente]:
+        '''
+        Busca e retorna um Cliente pelo número do CPF.
+        '''
+        cpf_limpo = re.sub(r'\D', '', cpf)
+        for cliente in self.__clientes:
+            if cliente.cpf.numero == cpf_limpo:
+                return cliente
+        return None
+
+    def buscar_gerente(self, cpf: str) -> Optional[Gerente]:
+        '''
+        Busca e retorna um Gerente pelo número do CPF.
+        '''
+        cpf_limpo = re.sub(r'\D', '', cpf)
+        for gerente in self.__gerentes:
+            if gerente.cpf.numero == cpf_limpo:
+                return gerente
         return None
