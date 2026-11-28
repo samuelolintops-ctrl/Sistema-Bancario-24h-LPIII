@@ -9,7 +9,7 @@ class CPF:
     '''
     def __init__(self, numero: str):
         # Remove caracteres não numéricos antes de armazenar
-        self.__numero = re.sub(r'\D', '', numero)
+        self.__numero = re.sub(r'\D', '', str(numero or ""))
 
     @property
     def numero(self) -> str:
@@ -37,6 +37,12 @@ class CPF:
             return f"{self.__numero[:3]}.{self.__numero[3:6]}.{self.__numero[6:9]}-{self.__numero[9:]}"
         return self.__numero
 
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, CPF) and self.__numero == other.__numero
+
+    def __hash__(self) -> int:
+        return hash(self.__numero)
+
     def __str__(self) -> str:
         return self.formatar()
 
@@ -55,12 +61,12 @@ class Endereco:
         estado: str,
         cep: str
     ):
-        self.__rua: str = rua
-        self.__numero: str = numero
-        self.__bairro: str = bairro
-        self.__cidade: str = cidade
-        self.__estado: str = estado
-        self.__cep: str = re.sub(r'\D', '', cep)
+        self.__rua: str = str(rua).strip()
+        self.__numero: str = str(numero).strip()
+        self.__bairro: str = str(bairro).strip()
+        self.__cidade: str = str(cidade).strip()
+        self.__estado: str = str(estado).strip().upper()
+        self.__cep: str = re.sub(r'\D', '', str(cep or ""))
 
     @property
     def rua(self) -> str:

@@ -1,7 +1,11 @@
 '''
 Ponto de entrada principal da aplicação do sistema bancário.
-Inicializa a persistência, carrega o banco de dados e executa a interface gráfica (GUI).
+Inicializa a persistência, carrega o banco de dados e executa a interface gráfica (GUI)
+ou a interface de terminal (CLI) quando iniciado com o argumento '--cli'.
 '''
+
+from pathlib import Path
+import sys
 
 from classes_banco import (
     Banco,
@@ -13,7 +17,6 @@ from classes_banco import (
     Saque
 )
 from persistencia import PersistenciaBanco
-from gui import SistemaGUI
 
 
 def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> None:
@@ -86,22 +89,33 @@ def popular_dados_iniciais(banco: Banco, persistencia: PersistenciaBanco) -> Non
 
 def main() -> None:
     '''
-    Função principal que orquestra o carregamento dos dados e início da interface gráfica.
+    Função principal que orquestra o carregamento dos dados e início da interface.
+    Use '--cli' na linha de comando para iniciar no modo terminal.
     '''
+    diretorio_dados = Path(__file__).resolve().parent / "data"
     persistencia = PersistenciaBanco(
-        diretorio="data", nome_arquivo="banco.pkl")
+        diretorio=str(diretorio_dados), nome_arquivo="banco.pkl")
     banco = persistencia.carregar(
         nome_banco_padrao="Banco Grêmio")
 
     # Cria dados de teste se for a primeira execução
     popular_dados_iniciais(banco, persistencia)
 
-    sistema_gui = SistemaGUI(banco=banco, persistencia=persistencia)
+    usar_cli = "--cli" in sys.argv[1:]
+    if usar_cli:
+        from cli import SistemaCLI
+        sistema = SistemaCLI(banco=banco, persistencia=persistencia)
+    else:
+        from gui import SistemaGUI
+        sistema = SistemaGUI(banco=banco, persistencia=persistencia)
+
     try:
-        sistema_gui.iniciar()
+        sistema.iniciar()
     except KeyboardInterrupt:
-        persistencia.salvar(banco)
-        print("\n\n[!] Interrupção detectada. Dados salvos com segurança.")
+        if persistencia.salvar(banco):
+            print("\n\n[!] Interrupção detectada. Dados salvos com segurança.")
+        else:
+            print("\n\n[!] Interrupção detectada. Não foi possível salvar os dados.")
 
 
 if __name__ == "__main__":
