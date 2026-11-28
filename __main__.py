@@ -16,6 +16,7 @@ from classes_banco import (
     Deposito,
     Saque
 )
+from controladora import Controladora
 from persistencia import PersistenciaBanco
 
 
@@ -101,13 +102,16 @@ def main() -> None:
     # Cria dados de teste se for a primeira execução
     popular_dados_iniciais(banco, persistencia)
 
+    # A Controladora orquestra as operações do banco; os menus só a chamam.
+    controladora = Controladora(banco)
+
     usar_cli = "--cli" in sys.argv[1:]
     if usar_cli:
         from cli import SistemaCLI
-        sistema = SistemaCLI(banco=banco, persistencia=persistencia)
+        sistema = SistemaCLI(controladora=controladora, persistencia=persistencia)
     else:
         from gui import SistemaGUI
-        sistema = SistemaGUI(banco=banco, persistencia=persistencia)
+        sistema = SistemaGUI(banco=controladora.banco, persistencia=persistencia)
 
     try:
         sistema.iniciar()

@@ -2,21 +2,17 @@ import math
 import os
 import re
 from datetime import datetime
-from typing import Optional
+from typing import Dict, Optional
 
 from classes_banco import (
-    Banco,
     CPF,
-    Endereco,
     Cliente,
     Gerente,
     Conta,
     ContaCorrente,
     ContaPoupanca,
-    Saque,
-    Deposito,
-    Transferencia,
 )
+from controladora import Controladora, ErroBanco
 from persistencia import PersistenciaBanco
 
 
@@ -26,8 +22,8 @@ class SistemaCLI:
     Controla a exibição de menus, captura e validação rigorosa de entradas
     e fluxo de navegação entre clientes e gerentes.
     '''
-    def __init__(self, banco: Banco, persistencia: PersistenciaBanco):
-        self.__banco: Banco = banco
+    def __init__(self, controladora: Controladora, persistencia: PersistenciaBanco):
+        self.__controladora: Controladora = controladora
         self.__persistencia: PersistenciaBanco = persistencia
 
     def __limpar_tela(self) -> None:
@@ -46,7 +42,7 @@ class SistemaCLI:
         '''
         Persiste o estado atual do banco e alerta o usuário em caso de falha.
         '''
-        if self.__persistencia.salvar(self.__banco):
+        if self.__persistencia.salvar(self.__controladora.banco):
             return True
         print(
             "\n[!] Aviso: a operação foi concluída em memória, "
@@ -89,14 +85,7 @@ class SistemaCLI:
                 continue
 
             if verificar_duplicidade:
-                if perfil == "gerente":
-                    ja_existe = self.__banco.buscar_gerente(cpf_obj.numero) is not None
-                elif perfil == "cliente":
-                    ja_existe = self.__banco.buscar_cliente(cpf_obj.numero) is not None
-                else:
-                    ja_existe = self.__banco.buscar_usuario(cpf_obj.numero) is not None
-
-                if ja_existe:
+                if self.__controladora.cpf_ja_cadastrado(cpf_obj.numero, perfil):
                     rotulo = perfil if perfil in ("gerente", "cliente") else "usuário"
                     print(f"  [!] Já existe um {rotulo} cadastrado com este CPF.")
                     continue
@@ -164,9 +153,10 @@ class SistemaCLI:
             except ValueError:
                 print("  [!] Digite um número válido (ex: 150.50).")
 
-    def __ler_dados_endereco(self) -> Endereco:
+    def __ler_dados_endereco(self) -> Dict[str, str]:
         '''
         Solicita e valida todos os campos do endereço residencial.
+        Devolve os textos em um dicionário (a Controladora é quem cria o Endereco).
         '''
         print("\n--- Dados de Endereço ---")
         rua = self.__ler_texto_obrigatorio("Rua/Logradouro: ", min_tam=3)
@@ -175,7 +165,14 @@ class SistemaCLI:
         cidade = self.__ler_texto_obrigatorio("Cidade: ", min_tam=2)
         estado = self.__ler_uf_valida()
         cep = self.__ler_cep_valido()
-        return Endereco(rua, numero, bairro, cidade, estado, cep)
+        return {
+            "rua": rua,
+            "numero": numero,
+            "bairro": bairro,
+            "cidade": cidade,
+            "estado": estado,
+            "cep": cep,
+        }
 
     # =========================================================================
     # MENU INICIAL E LOGIN
@@ -187,10 +184,10 @@ class SistemaCLI:
         '''
         while True:
             self.__limpar_tela()
-            sem_gerentes = len(self.__banco.gerentes) == 0
+            sem_gerentes = not self.__controladora.existe_gerente()
 
             print("==========================================")
-            print(f"   BEM-VINDO AO {self.__banco.nome_do_banco.upper()}")
+            print(f"   BEM-VINDO AO {self.__controladora.nome_do_banco.upper()}")
             print("==========================================")
             print("1. Login (Cliente / Gerente)")
             if sem_gerentes:
@@ -223,16 +220,15 @@ class SistemaCLI:
         cpf_str = self.__ler_texto_obrigatorio("CPF: ")
         senha = self.__ler_texto_obrigatorio("Senha: ")
 
-        gerente = self.__banco.buscar_gerente(cpf_str)
-        cliente = self.__banco.buscar_cliente(cpf_str)
-
-        gerente_ok = gerente is not None and gerente.autenticar(senha)
-        cliente_ok = cliente is not None and cliente.autenticar(senha)
-
-        if not gerente_ok and not cliente_ok:
-            print("\n[!] CPF ou senha incorretos.")
+        try:
+            gerente, cliente = self.__controladora.autenticar(cpf_str, senha)
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
             self.__pausar()
             return
+
+        gerente_ok = gerente is not None
+        cliente_ok = cliente is not None
 
         if gerente_ok and cliente_ok and gerente is not None and cliente is not None:
             print("\nEste CPF possui cadastro de Gerente e de Cliente.")
@@ -255,7 +251,7 @@ class SistemaCLI:
         Cadastra o primeiro gerente (quando ainda não há nenhum) ou permite que
         um gerente autenticado cadastre outro gerente.
         '''
-        if gerente_responsavel is None and len(self.__banco.gerentes) > 0:
+        if gerente_responsavel is None and self.__controladora.existe_gerente():
             print(
                 "\n[!] Acesso negado: já existe gerente cadastrado. "
                 "Faça login como gerente para cadastrar outro."
@@ -281,17 +277,21 @@ class SistemaCLI:
         senha = self.__ler_texto_obrigatorio("Defina uma senha (mín. 3 caracteres): ", min_tam=3)
         endereco = self.__ler_dados_endereco()
 
-        novo_gerente = Gerente(nome, cpf_obj, email, data_nasc, senha, endereco, matricula)
-        sucesso = (
-            gerente_responsavel.cadastrar_gerente(self.__banco, novo_gerente)
-            if gerente_responsavel is not None
-            else self.__banco.add_gerente(novo_gerente)
-        )
-        if sucesso:
+        try:
+            novo_gerente = self.__controladora.cadastrar_gerente(
+                gerente_responsavel.cpf.numero if gerente_responsavel is not None else None,
+                nome=nome,
+                cpf=cpf_obj.numero,
+                email=email,
+                data_nascimento=data_nasc,
+                senha=senha,
+                matricula=matricula,
+                **endereco,
+            )
             self.__salvar_dados()
             print(f"\n[✓] Gerente {novo_gerente.nome} cadastrado com sucesso!")
-        else:
-            print("\n[!] Não foi possível cadastrar o gerente.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
     # =========================================================================
@@ -323,7 +323,10 @@ class SistemaCLI:
                 self.__acao_encerrar_conta(gerente)
             elif opcao == "4":
                 self.__limpar_tela()
-                print(gerente.gerar_relatorio_bancario(self.__banco))
+                try:
+                    print(self.__controladora.gerar_relatorio(gerente.cpf.numero))
+                except ErroBanco as erro:
+                    print(f"\n[!] {erro}")
                 self.__pausar()
             elif opcao == "5":
                 self.__acao_remover_cliente(gerente)
@@ -351,12 +354,20 @@ class SistemaCLI:
         senha = self.__ler_texto_obrigatorio("Senha inicial (mín. 3 caracteres): ", min_tam=3)
         endereco = self.__ler_dados_endereco()
 
-        novo_cliente = Cliente(nome, cpf_obj, email, data_nasc, senha, endereco)
-        if gerente.cadastrar_cliente(self.__banco, novo_cliente):
+        try:
+            novo_cliente = self.__controladora.cadastrar_cliente(
+                gerente.cpf.numero,
+                nome=nome,
+                cpf=cpf_obj.numero,
+                email=email,
+                data_nascimento=data_nasc,
+                senha=senha,
+                **endereco,
+            )
             self.__salvar_dados()
             print(f"\n[✓] Cliente {novo_cliente.nome} cadastrado com sucesso!")
-        else:
-            print("\n[!] Falha ao cadastrar cliente.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
     def __acao_remover_cliente(self, gerente: Gerente) -> None:
@@ -366,10 +377,10 @@ class SistemaCLI:
         self.__limpar_tela()
         print("=== REMOVER CLIENTE ===")
         cpf_str = self.__ler_texto_obrigatorio("Informe o CPF do cliente a remover: ")
-        cliente = self.__banco.buscar_cliente(cpf_str)
-
-        if cliente is None:
-            print("\n[!] Cliente não encontrado com este CPF.")
+        try:
+            cliente = self.__controladora.buscar_cliente(cpf_str)
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
             self.__pausar()
             return
 
@@ -379,11 +390,12 @@ class SistemaCLI:
             self.__pausar()
             return
 
-        if gerente.remover_cliente(self.__banco, cliente.cpf.numero):
+        try:
+            self.__controladora.remover_cliente(gerente.cpf.numero, cliente.cpf.numero)
             self.__salvar_dados()
             print(f"\n[✓] Cliente {cliente.nome} removido com sucesso!")
-        else:
-            print("\n[!] Não foi possível remover. Todas as contas do cliente precisam estar com saldo zerado.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
     def __acao_abrir_conta(self, gerente: Gerente) -> None:
@@ -393,16 +405,16 @@ class SistemaCLI:
         self.__limpar_tela()
         print("=== ABRIR NOVA CONTA ===")
         cpf_str = self.__ler_texto_obrigatorio("Informe o CPF do cliente titular: ")
-        cliente = self.__banco.buscar_cliente(cpf_str)
-
-        if cliente is None:
-            print("\n[!] Cliente não encontrado com este CPF.")
+        try:
+            cliente = self.__controladora.buscar_cliente(cpf_str)
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
             self.__pausar()
             return
 
         while True:
             id_conta = self.__ler_texto_obrigatorio("Número/ID da nova conta (ex: 1001-X): ", min_tam=2)
-            if self.__banco.buscar_conta(id_conta) is None:
+            if not self.__controladora.existe_conta(id_conta):
                 break
             print("  [!] Já existe uma conta com este ID. Escolha outro.")
 
@@ -414,12 +426,14 @@ class SistemaCLI:
                 break
             print("  [!] Opção inválida! Digite 1 para Corrente ou 2 para Poupança.")
 
-        nova_conta = gerente.abrir_conta(self.__banco, cliente, id_conta, tipo_str)
-        if nova_conta is not None:
+        try:
+            nova_conta = self.__controladora.abrir_conta(
+                gerente.cpf.numero, cliente.cpf.numero, id_conta, tipo_str
+            )
             self.__salvar_dados()
             print(f"\n[✓] Conta {nova_conta.id} ({nova_conta.tipo}) aberta para {cliente.nome}!")
-        else:
-            print("\n[!] Erro ao abrir a conta.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
     def __acao_encerrar_conta(self, gerente: Gerente) -> None:
@@ -430,11 +444,12 @@ class SistemaCLI:
         print("=== ENCERRAR CONTA BANCÁRIA ===")
         id_conta = self.__ler_texto_obrigatorio("Informe o ID da conta a ser encerrada: ")
 
-        if gerente.encerrar_conta(self.__banco, id_conta):
+        try:
+            self.__controladora.encerrar_conta(gerente.cpf.numero, id_conta)
             self.__salvar_dados()
             print(f"\n[✓] Conta {id_conta} encerrada com sucesso!")
-        else:
-            print("\n[!] Não foi possível encerrar. Verifique se a conta existe e se o saldo está zerado.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
     # =========================================================================
@@ -445,9 +460,8 @@ class SistemaCLI:
         '''
         Exibe o menu de seleção de contas e operações financeiras do Cliente.
         '''
-        conta_ativa: Optional[Conta] = (
-            cliente.contas[0] if len(cliente.contas) > 0 else None
-        )
+        contas_iniciais = self.__controladora.contas_do_cliente(cliente.cpf.numero)
+        conta_ativa: Optional[Conta] = contas_iniciais[0] if contas_iniciais else None
 
         while True:
             self.__limpar_tela()
@@ -488,20 +502,19 @@ class SistemaCLI:
             elif opcao == "4" and conta_ativa is not None:
                 self.__acao_transferir(cliente, conta_ativa)
             elif opcao == "5" and conta_ativa is not None:
-                self.__acao_extrato(conta_ativa)
+                self.__acao_extrato(cliente, conta_ativa)
             elif opcao == "6" and isinstance(conta_ativa, ContaPoupanca):
-                ganho = conta_ativa.aplicar_rendimento()
-                if ganho > 0:
+                try:
+                    ganho = self.__controladora.aplicar_rendimento(
+                        cliente.cpf.numero, conta_ativa.id
+                    )
                     self.__salvar_dados()
                     print(
                         f"\n[✓] Rendimento de R$ {ganho:.2f} aplicado! "
                         f"Novo saldo: R$ {conta_ativa.saldo:.2f}"
                     )
-                else:
-                    print(
-                        "\n[!] É necessário saldo positivo suficiente na poupança "
-                        "para gerar rendimento."
-                    )
+                except ErroBanco as erro:
+                    print(f"\n[!] {erro}")
                 self.__pausar()
             elif opcao == "0":
                 break
@@ -519,7 +532,7 @@ class SistemaCLI:
         '''
         self.__limpar_tela()
         print("=== MINHAS CONTAS ===")
-        contas = cliente.listar_contas()
+        contas = self.__controladora.contas_do_cliente(cliente.cpf.numero)
         if not contas:
             print("Você ainda não possui contas abertas.")
             self.__pausar()
@@ -543,12 +556,12 @@ class SistemaCLI:
         Executa uma operação de depósito na conta ativa do cliente.
         '''
         valor = self.__ler_valor_monetario("\nValor do depósito: R$ ")
-        operacao = Deposito(valor)
-        if cliente.realizar_operacao(conta, operacao):
+        try:
+            self.__controladora.depositar(cliente.cpf.numero, conta.id, valor)
             self.__salvar_dados()
             print(f"\n[✓] Depósito de R$ {valor:.2f} realizado com sucesso!")
-        else:
-            print("\n[!] Operação recusada.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
     def __acao_sacar(self, cliente: Cliente, conta: Conta) -> None:
@@ -556,12 +569,12 @@ class SistemaCLI:
         Executa uma operação de saque na conta ativa do cliente.
         '''
         valor = self.__ler_valor_monetario("\nValor do saque: R$ ")
-        operacao = Saque(valor)
-        if cliente.realizar_operacao(conta, operacao):
+        try:
+            self.__controladora.sacar(cliente.cpf.numero, conta.id, valor)
             self.__salvar_dados()
             print(f"\n[✓] Saque de R$ {valor:.2f} realizado com sucesso!")
-        else:
-            print("\n[!] Saque recusado. Verifique saldo, limite ou quantidade de saques diários.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
     def __acao_transferir(self, cliente: Cliente, conta_origem: Conta) -> None:
@@ -569,30 +582,21 @@ class SistemaCLI:
         Executa uma operação de transferência da conta ativa para outra conta do banco.
         '''
         id_destino = self.__ler_texto_obrigatorio("\nInforme o ID da conta de destino: ")
-        if id_destino == conta_origem.id:
-            print("\n[!] A conta de destino não pode ser a mesma conta de origem.")
-            self.__pausar()
-            return
-
-        conta_destino = self.__banco.buscar_conta(id_destino)
-        if conta_destino is None:
-            print("\n[!] Conta de destino não encontrada.")
-            self.__pausar()
-            return
-
         valor = self.__ler_valor_monetario("Valor da transferência: R$ ")
-        operacao = Transferencia(valor, conta_destino)
-        if cliente.realizar_operacao(conta_origem, operacao):
+        try:
+            conta_destino = self.__controladora.transferir(
+                cliente.cpf.numero, conta_origem.id, id_destino, valor
+            )
             self.__salvar_dados()
             print(
                 f"\n[✓] Transferência de R$ {valor:.2f} para {conta_destino.titular.nome} "
                 f"(Conta {conta_destino.id}) realizada com sucesso!"
             )
-        else:
-            print("\n[!] Transferência não realizada. Verifique seu saldo/limite disponível.")
+        except ErroBanco as erro:
+            print(f"\n[!] {erro}")
         self.__pausar()
 
-    def __acao_extrato(self, conta: Conta) -> None:
+    def __acao_extrato(self, cliente: Cliente, conta: Conta) -> None:
         '''
         Exibe no terminal o histórico detalhado de operações e o saldo atual da conta.
         '''
@@ -600,7 +604,7 @@ class SistemaCLI:
         print(f"=== EXTRATO BANCÁRIO - CONTA {conta.id} ({conta.tipo}) ===")
         print(f"Titular: {conta.titular.nome}")
         print("------------------------------------------")
-        relatorio = conta.gerar_extrato()
+        relatorio = self.__controladora.extrato(cliente.cpf.numero, conta.id)
         if not relatorio:
             print("Nenhuma movimentação registrada.")
         else:
