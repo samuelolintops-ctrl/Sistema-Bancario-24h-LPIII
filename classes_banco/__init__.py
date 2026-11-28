@@ -8,6 +8,7 @@ from classes_banco.historico import (
     Saque,
     Deposito,
     Transferencia,
+    Rendimento,
     Historico
 )
 from classes_banco.conta import Conta, ContaCorrente, ContaPoupanca
@@ -21,6 +22,7 @@ __all__ = [
     "Saque",
     "Deposito",
     "Transferencia",
+    "Rendimento",
     "Historico",
     "Conta",
     "ContaCorrente",

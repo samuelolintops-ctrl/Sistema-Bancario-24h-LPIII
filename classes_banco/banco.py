@@ -1,3 +1,4 @@
+import math
 import re
 from typing import List, Optional
 
@@ -57,9 +58,13 @@ class Banco:
 
     def add_conta(self, conta: Conta) -> bool:
         '''
-        Registra uma nova conta no banco caso o ID ainda não exista.
+        Registra uma nova conta no banco caso o ID seja válido, ainda não exista
+        e o titular esteja cadastrado como cliente.
         '''
-        if not isinstance(conta, Conta):
+        if not isinstance(conta, Conta) or not conta.id.strip():
+            return False
+
+        if conta.titular not in self.__clientes:
             return False
 
         if self.buscar_conta(conta.id) is not None:
@@ -73,28 +78,29 @@ class Banco:
         Remove um cliente do banco, junto com todas as suas contas, desde que o
         cliente exista e todas as suas contas estejam com saldo zerado.
         '''
-        cpf_limpo = re.sub(r'\D', '', cpf)
-        cliente = next(
-            (c for c in self.__clientes if c.cpf.numero == cpf_limpo), None)
+        cliente = self.buscar_cliente(cpf)
         if cliente is None:
             return False
 
-        if any(conta.saldo != 0.0 for conta in cliente.contas):
+        if any(not math.isclose(conta.saldo, 0.0, abs_tol=1e-9) for conta in cliente.contas):
             return False
 
-        for conta in cliente.contas:
+        for conta in list(cliente.contas):
             if conta in self.__contas:
                 self.__contas.remove(conta)
+            cliente.remover_conta(conta)
         self.__clientes.remove(cliente)
         return True
 
     def remover_conta(self, id_conta: str) -> bool:
         '''
-        Remove uma conta do banco caso ela exista e seu saldo esteja zerado.
+        Remove uma conta do banco e desvincula-a do cliente titular,
+        caso ela exista e seu saldo esteja zerado.
         '''
         conta = self.buscar_conta(id_conta)
-        if conta is not None and conta.saldo == 0.0:
+        if conta is not None and math.isclose(conta.saldo, 0.0, abs_tol=1e-9):
             self.__contas.remove(conta)
+            conta.titular.remover_conta(conta)
             return True
         return False
 
@@ -102,23 +108,23 @@ class Banco:
         '''
         Busca e retorna um usuário (Cliente ou Gerente) pelo número do CPF.
         '''
-        cpf_limpo = re.sub(r'\D', '', cpf)
-        for cliente in self.__clientes:
-            if cliente.cpf.numero == cpf_limpo:
-                return cliente
-
-        for gerente in self.__gerentes:
-            if gerente.cpf.numero == cpf_limpo:
-                return gerente
-
-        return None
+        cliente = self.buscar_cliente(cpf)
+        if cliente is not None:
+            return cliente
+        return self.buscar_gerente(cpf)
 
     def buscar_conta(self, id_conta: str) -> Optional[Conta]:
         '''
         Busca e retorna uma conta bancária pelo seu identificador (ID).
         '''
+        if not isinstance(id_conta, str):
+            return None
+        id_limpo = id_conta.strip()
+        if not id_limpo:
+            return None
+
         for conta in self.__contas:
-            if conta.id == id_conta:
+            if conta.id == id_limpo:
                 return conta
         return None
 
@@ -126,7 +132,12 @@ class Banco:
         '''
         Busca e retorna um Cliente pelo número do CPF.
         '''
+        if not isinstance(cpf, str):
+            return None
         cpf_limpo = re.sub(r'\D', '', cpf)
+        if not cpf_limpo:
+            return None
+
         for cliente in self.__clientes:
             if cliente.cpf.numero == cpf_limpo:
                 return cliente
@@ -136,7 +147,12 @@ class Banco:
         '''
         Busca e retorna um Gerente pelo número do CPF.
         '''
+        if not isinstance(cpf, str):
+            return None
         cpf_limpo = re.sub(r'\D', '', cpf)
+        if not cpf_limpo:
+            return None
+
         for gerente in self.__gerentes:
             if gerente.cpf.numero == cpf_limpo:
                 return gerente
