@@ -2,10 +2,8 @@ from typing import Optional
 import tkinter as tk
 from tkinter import messagebox
 
-from classes_banco import (
-    Cliente,
-    Gerente,
-)
+from classes_banco import Gerente
+from controladora import ErroBanco
 
 
 class TelaCadastroMixin:
@@ -27,7 +25,16 @@ class TelaCadastroMixin:
             self._tela_menu_inicial()
             return
 
-        if eh_gerente and gerente is None and len(self._banco.gerentes) > 0:
+        if eh_gerente and gerente is not None and not isinstance(gerente, Gerente):
+            messagebox.showerror(
+                "Acesso Negado",
+                "Apenas um gerente autenticado pode cadastrar outro gerente.",
+                parent=self._root,
+            )
+            self._tela_menu_inicial()
+            return
+
+        if eh_gerente and gerente is None and self._controladora.existe_gerente():
             messagebox.showerror(
                 "Acesso Negado",
                 "Já existe gerente cadastrado. Faça login como gerente para cadastrar outro.",
@@ -43,7 +50,7 @@ class TelaCadastroMixin:
             else ("CADASTRO DO PRIMEIRO GERENTE" if eh_gerente else "CADASTRAR NOVO CLIENTE")
         )
 
-        card = self._criar_card_flutuante(largura=680, altura=525)
+        card = self._criar_card_flutuante(largura=680, altura=540)
         tk.Frame(card, bg=self.COR_CABECALHO, height=8).pack(fill="x")
         tk.Frame(card, bg=self.COR_PRIMARIA, height=3).pack(fill="x")
 
@@ -53,7 +60,7 @@ class TelaCadastroMixin:
             font=("Arial", 14, "bold"),
             bg=self.COR_CARD,
             fg=self.COR_CABECALHO,
-        ).pack(pady=(14, 8))
+        ).pack(pady=(12, 6))
 
         container = tk.Frame(card, bg=self.COR_CARD)
         container.pack(padx=20, pady=2)
@@ -65,7 +72,7 @@ class TelaCadastroMixin:
             bg=self.COR_CARD,
             fg=self.COR_PRIMARIA,
             padx=12,
-            pady=8,
+            pady=6,
         )
         col_pessoal.grid(row=0, column=0, padx=10, sticky="n")
 
@@ -100,7 +107,7 @@ class TelaCadastroMixin:
                 highlightcolor=self.COR_PRIMARIA,
                 show="*" if chave == "senha" else "",
             )
-            ent.pack(ipady=3, pady=(1, 6))
+            ent.pack(ipady=3, pady=(1, 4))
             campos_pessoais[chave] = ent
 
         campos_pessoais["nome"].focus()
@@ -112,7 +119,7 @@ class TelaCadastroMixin:
             bg=self.COR_CARD,
             fg=self.COR_PRIMARIA,
             padx=12,
-            pady=8,
+            pady=6,
         )
         col_end.grid(row=0, column=1, padx=10, sticky="n")
 
@@ -144,36 +151,25 @@ class TelaCadastroMixin:
                 highlightbackground=self.COR_SOMBRA,
                 highlightcolor=self.COR_PRIMARIA,
             )
-            ent.pack(ipady=3, pady=(1, 6))
+            ent.pack(ipady=3, pady=(1, 4))
             campos_end[chave] = ent
 
         def salvar():
             dados_p = {k: v.get().strip() for k, v in campos_pessoais.items()}
             dados_e = {k: v.get().strip() for k, v in campos_end.items()}
 
-            valido, erro, cpf_obj, endereco_obj = self._validar_formulario_usuario(
-                dados_p, dados_e, eh_gerente
-            )
-            if not valido or cpf_obj is None or endereco_obj is None:
-                messagebox.showerror("Dados Inválidos", erro, parent=self._root)
-                return
-
-            if eh_gerente:
-                novo_gerente = Gerente(
-                    dados_p["nome"],
-                    cpf_obj,
-                    dados_p["email"],
-                    dados_p["nascimento"],
-                    dados_p["senha"],
-                    endereco_obj,
-                    dados_p["matricula"],
-                )
-                sucesso = (
-                    gerente.cadastrar_gerente(self._banco, novo_gerente)
-                    if gerente is not None
-                    else self._banco.add_gerente(novo_gerente)
-                )
-                if sucesso:
+            try:
+                if eh_gerente:
+                    novo_gerente = self._controladora.cadastrar_gerente(
+                        gerente.cpf.numero if gerente is not None else None,
+                        nome=dados_p["nome"],
+                        cpf=dados_p["cpf"],
+                        email=dados_p["email"],
+                        data_nascimento=dados_p["nascimento"],
+                        senha=dados_p["senha"],
+                        matricula=dados_p["matricula"],
+                        **dados_e,
+                    )
                     self._salvar_dados()
                     messagebox.showinfo(
                         "Sucesso",
@@ -185,20 +181,18 @@ class TelaCadastroMixin:
                     else:
                         self._tela_menu_inicial()
                 else:
-                    messagebox.showerror("Erro", "Não foi possível cadastrar o gerente.", parent=self._root)
-            else:
-                if gerente is None:
-                    self._tela_menu_inicial()
-                    return
-                novo_cliente = Cliente(
-                    dados_p["nome"],
-                    cpf_obj,
-                    dados_p["email"],
-                    dados_p["nascimento"],
-                    dados_p["senha"],
-                    endereco_obj,
-                )
-                if gerente.cadastrar_cliente(self._banco, novo_cliente):
+                    if gerente is None:
+                        self._tela_menu_inicial()
+                        return
+                    novo_cliente = self._controladora.cadastrar_cliente(
+                        gerente.cpf.numero,
+                        nome=dados_p["nome"],
+                        cpf=dados_p["cpf"],
+                        email=dados_p["email"],
+                        data_nascimento=dados_p["nascimento"],
+                        senha=dados_p["senha"],
+                        **dados_e,
+                    )
                     self._salvar_dados()
                     messagebox.showinfo(
                         "Sucesso",
@@ -206,11 +200,11 @@ class TelaCadastroMixin:
                         parent=self._root,
                     )
                     self._menu_gerente(gerente)
-                else:
-                    messagebox.showerror("Erro", "Falha ao cadastrar cliente.", parent=self._root)
+            except ErroBanco as erro:
+                messagebox.showerror("Dados Inválidos", str(erro), parent=self._root)
 
         botoes = tk.Frame(card, bg=self.COR_CARD)
-        botoes.pack(pady=12)
+        botoes.pack(pady=10)
         voltar_cmd = (
             (lambda: self._menu_gerente(gerente))
             if gerente is not None

@@ -87,7 +87,12 @@ class EstilosMixin:
         pop.configure(bg=self.COR_FUNDO)
         if self._root is not None:
             pop.transient(self._root)
-        pop.grab_set()
+        pop.update_idletasks()
+        try:
+            pop.wait_visibility()
+            pop.grab_set()
+        except tk.TclError:
+            pass
         pop.focus_force()
         pop.bind("<Escape>", lambda _event: pop.destroy())
         return pop

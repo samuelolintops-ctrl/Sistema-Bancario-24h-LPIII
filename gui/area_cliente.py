@@ -1,4 +1,3 @@
-import math
 from typing import Optional
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -8,10 +7,8 @@ from classes_banco import (
     Conta,
     ContaCorrente,
     ContaPoupanca,
-    Saque,
-    Deposito,
-    Transferencia,
 )
+from controladora import ErroBanco
 
 
 class AreaClienteMixin:
@@ -24,7 +21,10 @@ class AreaClienteMixin:
 
     def _menu_cliente(self, cliente: Cliente) -> None:
         self._limpar_tela()
-        contas = cliente.listar_contas()
+        try:
+            contas = self._controladora.contas_do_cliente(cliente.cpf.numero)
+        except ErroBanco:
+            contas = []
 
         self._criar_cabecalho(f"ÁREA DO CLIENTE: {cliente.nome} (CPF: {cliente.cpf})")
 
@@ -74,6 +74,8 @@ class AreaClienteMixin:
 
         frame_ops = tk.Frame(card, bg=self.COR_CARD, padx=18, pady=6)
         frame_ops.pack(fill="x")
+        for col in range(4):
+            frame_ops.grid_columnconfigure(col, weight=1, uniform="ops")
 
         frame_extrato = tk.LabelFrame(
             card,
@@ -129,11 +131,16 @@ class AreaClienteMixin:
             lbl_saldo.config(text=f"Saldo: R$ {conta.saldo:.2f}{extra}")
 
             if isinstance(conta, ContaPoupanca):
-                btn_rendimento.grid(row=0, column=3, padx=5, ipady=4)
+                btn_rendimento.grid(row=0, column=3, padx=5, ipady=4, sticky="ew")
             else:
                 btn_rendimento.grid_forget()
 
-            relatorio = conta.gerar_extrato()
+            try:
+                relatorio = self._controladora.extrato(cliente.cpf.numero, conta.id)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=self._root)
+                relatorio = []
+
             texto_extrato.config(state="normal")
             texto_extrato.delete("1.0", tk.END)
             if relatorio:
@@ -144,29 +151,26 @@ class AreaClienteMixin:
 
         def aplicar_rendimento_poupanca() -> None:
             conta = obter_conta_ativa()
-            if not isinstance(conta, ContaPoupanca):
+            if conta is None:
                 return
-            ganho = conta.aplicar_rendimento()
-            if ganho > 0:
-                self._salvar_dados()
-                atualizar_tela_conta()
-                messagebox.showinfo(
-                    "Rendimento Aplicado",
-                    f"Rendimento de R$ {ganho:.2f} aplicado!\nNovo saldo: R$ {conta.saldo:.2f}",
-                    parent=self._root,
-                )
-            else:
-                messagebox.showinfo(
-                    "Rendimento Não Aplicado",
-                    "É necessário saldo positivo suficiente na poupança para gerar rendimento.",
-                    parent=self._root,
-                )
+            try:
+                ganho = self._controladora.aplicar_rendimento(cliente.cpf.numero, conta.id)
+            except ErroBanco as erro:
+                messagebox.showinfo("Rendimento Não Aplicado", str(erro), parent=self._root)
+                return
+
+            self._salvar_dados()
+            atualizar_tela_conta()
+            messagebox.showinfo(
+                "Rendimento Aplicado",
+                f"Rendimento de R$ {ganho:.2f} aplicado!\nNovo saldo: R$ {conta.saldo:.2f}",
+                parent=self._root,
+            )
 
         btn_rendimento = tk.Button(
             frame_ops,
             text="Aplicar Rendimento",
             font=("Arial", 9, "bold"),
-            width=18,
             bg=self.COR_BOTAO_SEC,
             fg=self.COR_CABECALHO,
             activebackground=self.COR_SOMBRA,
@@ -221,62 +225,43 @@ class AreaClienteMixin:
                 ent_valor.focus()
 
             def executar(_event=None):
+                valor_str = ent_valor.get().strip()
                 try:
-                    valor = float(ent_valor.get().strip().replace(",", "."))
-                    if not math.isfinite(valor) or round(valor, 2) <= 0:
-                        raise ValueError
-                    valor = round(valor, 2)
-                except ValueError:
-                    messagebox.showerror(
-                        "Erro",
-                        "Digite um número positivo e finito válido (ex: 150.50).",
-                        parent=pop,
-                    )
-                    return
-
-                if tipo_op == "Depósito":
-                    sucesso = cliente.realizar_operacao(conta_atual, Deposito(valor))
-                elif tipo_op == "Saque":
-                    sucesso = cliente.realizar_operacao(conta_atual, Saque(valor))
-                elif tipo_op == "Transferência":
-                    if ent_destino is None:
-                        return
-                    id_destino = ent_destino.get().strip()
-                    if not id_destino:
-                        messagebox.showwarning("Aviso", "Informe o ID da conta de destino.", parent=pop)
-                        return
-                    if id_destino == conta_atual.id:
-                        messagebox.showerror(
-                            "Erro",
-                            "A conta de destino não pode ser a mesma de origem.",
-                            parent=pop,
+                    if tipo_op == "Depósito":
+                        valor_ok = self._controladora.validar_valor(valor_str)
+                        self._controladora.depositar(cliente.cpf.numero, conta_atual.id, valor_ok)
+                        msg_sucesso = f"Depósito de R$ {valor_ok:.2f} realizado com sucesso!"
+                    elif tipo_op == "Saque":
+                        valor_ok = self._controladora.validar_valor(valor_str)
+                        self._controladora.sacar(cliente.cpf.numero, conta_atual.id, valor_ok)
+                        msg_sucesso = f"Saque de R$ {valor_ok:.2f} realizado com sucesso!"
+                    elif tipo_op == "Transferência":
+                        if ent_destino is None:
+                            return
+                        id_destino = ent_destino.get().strip()
+                        if not id_destino:
+                            messagebox.showwarning(
+                                "Aviso", "Informe o ID da conta de destino.", parent=pop
+                            )
+                            return
+                        destino = self._controladora.transferir(
+                            cliente.cpf.numero, conta_atual.id, id_destino, valor_str
                         )
+                        valor_ok = self._controladora.validar_valor(valor_str)
+                        msg_sucesso = (
+                            f"Transferência de R$ {valor_ok:.2f} para {destino.titular.nome} "
+                            f"(Conta {destino.id}) realizada com sucesso!"
+                        )
+                    else:
                         return
-                    conta_destino = self._banco.buscar_conta(id_destino)
-                    if conta_destino is None:
-                        messagebox.showerror("Erro", "Conta de destino não encontrada.", parent=pop)
-                        return
-                    sucesso = cliente.realizar_operacao(
-                        conta_atual, Transferencia(valor, conta_destino)
-                    )
-                else:
+                except ErroBanco as erro:
+                    messagebox.showerror("Operação Recusada", str(erro), parent=pop)
                     return
 
-                if sucesso:
-                    self._salvar_dados(parent=pop)
-                    pop.destroy()
-                    atualizar_tela_conta()
-                    messagebox.showinfo(
-                        "Sucesso",
-                        f"{tipo_op} de R$ {valor:.2f} realizado com sucesso!",
-                        parent=self._root,
-                    )
-                else:
-                    messagebox.showerror(
-                        "Operação Recusada",
-                        "Verifique saldo disponível, limite ou quantidade de saques diários.",
-                        parent=pop,
-                    )
+                self._salvar_dados(parent=pop)
+                pop.destroy()
+                atualizar_tela_conta()
+                messagebox.showinfo("Sucesso", msg_sucesso, parent=self._root)
 
             if ent_destino is not None:
                 ent_destino.bind("<Return>", lambda _event: ent_valor.focus())
@@ -300,7 +285,6 @@ class AreaClienteMixin:
             frame_ops,
             text="Depositar",
             font=("Arial", 9, "bold"),
-            width=16,
             bg=self.COR_PRIMARIA,
             fg=self.COR_BRANCO,
             activebackground=self.COR_PRIMARIA_HOVER,
@@ -308,13 +292,12 @@ class AreaClienteMixin:
             relief="flat",
             cursor="hand2",
             command=lambda: janela_operacao("Depósito"),
-        ).grid(row=0, column=0, padx=5, ipady=4)
+        ).grid(row=0, column=0, padx=5, ipady=4, sticky="ew")
 
         tk.Button(
             frame_ops,
             text="Sacar",
             font=("Arial", 9, "bold"),
-            width=16,
             bg=self.COR_PRIMARIA,
             fg=self.COR_BRANCO,
             activebackground=self.COR_PRIMARIA_HOVER,
@@ -322,13 +305,12 @@ class AreaClienteMixin:
             relief="flat",
             cursor="hand2",
             command=lambda: janela_operacao("Saque"),
-        ).grid(row=0, column=1, padx=5, ipady=4)
+        ).grid(row=0, column=1, padx=5, ipady=4, sticky="ew")
 
         tk.Button(
             frame_ops,
             text="Transferir",
             font=("Arial", 9, "bold"),
-            width=16,
             bg=self.COR_PRIMARIA,
             fg=self.COR_BRANCO,
             activebackground=self.COR_PRIMARIA_HOVER,
@@ -336,6 +318,6 @@ class AreaClienteMixin:
             relief="flat",
             cursor="hand2",
             command=lambda: janela_operacao("Transferência"),
-        ).grid(row=0, column=2, padx=5, ipady=4)
+        ).grid(row=0, column=2, padx=5, ipady=4, sticky="ew")
 
         atualizar_tela_conta()
