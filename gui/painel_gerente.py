@@ -2,9 +2,8 @@ from typing import Callable
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from classes_banco import (
-    Gerente,
-)
+from classes_banco import Gerente
+from controladora import ErroBanco
 
 
 class PainelGerenteMixin:
@@ -31,6 +30,8 @@ class PainelGerenteMixin:
 
         acoes = tk.Frame(card, bg=self.COR_CARD, padx=15, pady=10)
         acoes.pack(fill="x")
+        for col in range(3):
+            acoes.grid_columnconfigure(col, weight=1, uniform="acoes")
 
         box_relatorio = tk.LabelFrame(
             card,
@@ -69,7 +70,11 @@ class PainelGerenteMixin:
         scroll_rel.config(command=texto_relatorio.yview)
 
         def atualizar_relatorio() -> None:
-            conteudo = gerente.gerar_relatorio_bancario(self._banco)
+            try:
+                conteudo = self._controladora.gerar_relatorio(gerente.cpf.numero)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=self._root)
+                return
             texto_relatorio.config(state="normal")
             texto_relatorio.delete("1.0", tk.END)
             texto_relatorio.insert(tk.END, conteudo)
@@ -77,7 +82,6 @@ class PainelGerenteMixin:
 
         estilo_btn = {
             "font": ("Arial", 9, "bold"),
-            "width": 24,
             "bg": self.COR_BOTAO_SEC,
             "fg": self.COR_CABECALHO,
             "activebackground": self.COR_SOMBRA,
@@ -91,42 +95,42 @@ class PainelGerenteMixin:
             text="1. Cadastrar Novo Cliente",
             **estilo_btn,
             command=lambda: self._tela_cadastro_usuario(eh_gerente=False, gerente=gerente),
-        ).grid(row=0, column=0, padx=6, pady=5, ipady=5)
+        ).grid(row=0, column=0, padx=6, pady=5, ipady=5, sticky="ew")
 
         tk.Button(
             acoes,
             text="2. Abrir Conta para Cliente",
             **estilo_btn,
             command=lambda: self._janela_abrir_conta(gerente, atualizar_relatorio),
-        ).grid(row=0, column=1, padx=6, pady=5, ipady=5)
+        ).grid(row=0, column=1, padx=6, pady=5, ipady=5, sticky="ew")
 
         tk.Button(
             acoes,
             text="3. Encerrar Conta",
             **estilo_btn,
             command=lambda: self._janela_encerrar_conta(gerente, atualizar_relatorio),
-        ).grid(row=0, column=2, padx=6, pady=5, ipady=5)
+        ).grid(row=0, column=2, padx=6, pady=5, ipady=5, sticky="ew")
 
         tk.Button(
             acoes,
             text="4. Atualizar Relatório",
             **estilo_btn,
             command=atualizar_relatorio,
-        ).grid(row=1, column=0, padx=6, pady=5, ipady=5)
+        ).grid(row=1, column=0, padx=6, pady=5, ipady=5, sticky="ew")
 
         tk.Button(
             acoes,
             text="5. Remover Cliente",
             **estilo_btn,
             command=lambda: self._janela_remover_cliente(gerente, atualizar_relatorio),
-        ).grid(row=1, column=1, padx=6, pady=5, ipady=5)
+        ).grid(row=1, column=1, padx=6, pady=5, ipady=5, sticky="ew")
 
         tk.Button(
             acoes,
             text="6. Cadastrar Novo Gerente",
             **estilo_btn,
             command=lambda: self._tela_cadastro_usuario(eh_gerente=True, gerente=gerente),
-        ).grid(row=1, column=2, padx=6, pady=5, ipady=5)
+        ).grid(row=1, column=2, padx=6, pady=5, ipady=5, sticky="ew")
 
         atualizar_relatorio()
 
@@ -175,33 +179,24 @@ class PainelGerenteMixin:
                 messagebox.showwarning("Aviso", "Informe o CPF do cliente.", parent=pop)
                 return
 
-            cliente = self._banco.buscar_cliente(cpf_str)
-            if cliente is None:
-                messagebox.showerror("Erro", "Cliente não encontrado com este CPF.", parent=pop)
-                return
-
             id_conta = ent_id.get().strip()
-            if len(id_conta) < 2:
-                messagebox.showwarning("Aviso", "Informe um ID com pelo menos 2 caracteres.", parent=pop)
-                return
-
-            if self._banco.buscar_conta(id_conta) is not None:
-                messagebox.showerror("Erro", "Já existe uma conta com este ID.", parent=pop)
-                return
-
             tipo_str = combo_tipo.get()
-            nova_conta = gerente.abrir_conta(self._banco, cliente, id_conta, tipo_str)
-            if nova_conta is not None:
-                self._salvar_dados(parent=pop)
-                pop.destroy()
-                on_atualizar()
-                messagebox.showinfo(
-                    "Sucesso",
-                    f"Conta {nova_conta.id} ({nova_conta.tipo}) aberta para {cliente.nome}!",
-                    parent=self._root,
+            try:
+                nova_conta = self._controladora.abrir_conta(
+                    gerente.cpf.numero, cpf_str, id_conta, tipo_str
                 )
-            else:
-                messagebox.showerror("Erro", "Erro ao abrir a conta.", parent=pop)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=pop)
+                return
+
+            self._salvar_dados(parent=pop)
+            pop.destroy()
+            on_atualizar()
+            messagebox.showinfo(
+                "Sucesso",
+                f"Conta {nova_conta.id} ({nova_conta.tipo}) aberta para {nova_conta.titular.nome}!",
+                parent=self._root,
+            )
 
         ent_cpf.bind("<Return>", lambda _event: ent_id.focus())
         ent_id.bind("<Return>", confirmar)
@@ -245,21 +240,33 @@ class PainelGerenteMixin:
                 messagebox.showwarning("Aviso", "Informe o ID da conta.", parent=pop)
                 return
 
-            if gerente.encerrar_conta(self._banco, id_conta):
-                self._salvar_dados(parent=pop)
-                pop.destroy()
-                on_atualizar()
-                messagebox.showinfo(
-                    "Sucesso",
-                    f"Conta {id_conta} encerrada com sucesso!",
-                    parent=self._root,
-                )
-            else:
-                messagebox.showerror(
-                    "Erro",
-                    "Não foi possível encerrar. Verifique se a conta existe e se o saldo está zerado.",
-                    parent=pop,
-                )
+            try:
+                conta = self._controladora.buscar_conta(id_conta)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=pop)
+                return
+
+            if not messagebox.askyesno(
+                "Confirmar Encerramento",
+                f"Encerrar a conta {conta.id} ({conta.tipo}) de {conta.titular.nome}?",
+                parent=pop,
+            ):
+                return
+
+            try:
+                self._controladora.encerrar_conta(gerente.cpf.numero, conta.id)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=pop)
+                return
+
+            self._salvar_dados(parent=pop)
+            pop.destroy()
+            on_atualizar()
+            messagebox.showinfo(
+                "Sucesso",
+                f"Conta {conta.id} encerrada com sucesso!",
+                parent=self._root,
+            )
 
         ent_id.bind("<Return>", confirmar)
 
@@ -302,9 +309,10 @@ class PainelGerenteMixin:
                 messagebox.showwarning("Aviso", "Informe o CPF do cliente.", parent=pop)
                 return
 
-            cliente = self._banco.buscar_cliente(cpf_str)
-            if cliente is None:
-                messagebox.showerror("Erro", "Cliente não encontrado com este CPF.", parent=pop)
+            try:
+                cliente = self._controladora.buscar_cliente(cpf_str)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=pop)
                 return
 
             if not messagebox.askyesno(
@@ -314,21 +322,20 @@ class PainelGerenteMixin:
             ):
                 return
 
-            if gerente.remover_cliente(self._banco, cpf_str):
-                self._salvar_dados(parent=pop)
-                pop.destroy()
-                on_atualizar()
-                messagebox.showinfo(
-                    "Sucesso",
-                    f"Cliente {cliente.nome} removido com sucesso!",
-                    parent=self._root,
-                )
-            else:
-                messagebox.showerror(
-                    "Erro",
-                    "Todas as contas do cliente precisam estar com saldo zerado.",
-                    parent=pop,
-                )
+            try:
+                self._controladora.remover_cliente(gerente.cpf.numero, cliente.cpf.numero)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=pop)
+                return
+
+            self._salvar_dados(parent=pop)
+            pop.destroy()
+            on_atualizar()
+            messagebox.showinfo(
+                "Sucesso",
+                f"Cliente {cliente.nome} removido com sucesso!",
+                parent=self._root,
+            )
 
         ent_cpf.bind("<Return>", confirmar)
 

@@ -1,6 +1,8 @@
 import tkinter as tk
 from tkinter import messagebox
 
+from controladora import ErroBanco
+
 
 class TelaInicialMixin:
     '''
@@ -12,9 +14,8 @@ class TelaInicialMixin:
 
     def _tela_menu_inicial(self) -> None:
         self._limpar_tela()
-        self._usuario_logado = None
 
-        sem_gerentes = len(self._banco.gerentes) == 0
+        sem_gerentes = not self._controladora.existe_gerente()
         altura_card = 360 if sem_gerentes else 310
         card = self._criar_card_flutuante(largura=450, altura=altura_card)
 
@@ -24,7 +25,7 @@ class TelaInicialMixin:
 
         tk.Label(
             card,
-            text=f"BEM-VINDO AO\n{self._banco.nome_do_banco.upper()}",
+            text=f"BEM-VINDO AO\n{self._controladora.nome_do_banco.upper()}",
             font=("Arial", 16, "bold"),
             bg=self.COR_CARD,
             fg=self.COR_CABECALHO,
@@ -164,35 +165,29 @@ class TelaInicialMixin:
                 messagebox.showwarning("Aviso", "Preencha CPF e senha.", parent=self._root)
                 return
 
-            gerente = self._banco.buscar_gerente(cpf_str)
-            cliente = self._banco.buscar_cliente(cpf_str)
-
-            gerente_ok = gerente is not None and gerente.autenticar(senha)
-            cliente_ok = cliente is not None and cliente.autenticar(senha)
-
-            if not gerente_ok and not cliente_ok:
-                messagebox.showerror("Erro", "CPF ou senha incorretos.", parent=self._root)
+            try:
+                gerente, cliente = self._controladora.autenticar(cpf_str, senha)
+            except ErroBanco as erro:
+                messagebox.showerror("Erro", str(erro), parent=self._root)
                 return
 
-            if gerente_ok and cliente_ok and gerente is not None and cliente is not None:
-                entrar_gerente = messagebox.askyesno(
+            if gerente is not None and cliente is not None:
+                entrar_gerente = messagebox.askyesnocancel(
                     "Escolher Perfil",
                     "Este CPF possui cadastro de Gerente e de Cliente.\n"
                     "Deseja acessar o Painel do Gerente?\n\n"
                     "(Clique em 'Não' para entrar na Área do Cliente)",
                     parent=self._root,
                 )
+                if entrar_gerente is None:
+                    return
                 if entrar_gerente:
-                    self._usuario_logado = gerente
                     self._menu_gerente(gerente)
                 else:
-                    self._usuario_logado = cliente
                     self._menu_cliente(cliente)
-            elif gerente_ok and gerente is not None:
-                self._usuario_logado = gerente
+            elif gerente is not None:
                 self._menu_gerente(gerente)
             elif cliente is not None:
-                self._usuario_logado = cliente
                 self._menu_cliente(cliente)
 
         entry_cpf.bind("<Return>", lambda _event: entry_senha.focus())

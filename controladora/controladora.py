@@ -22,14 +22,19 @@ class ErroBanco(Exception):
     Erro de validação ou de regra de negócio. A mensagem (str(erro)) já está
     escrita para ser exibida diretamente ao usuário.
     '''
+    pass
+
+
 def _saldo_zerado(saldo: float) -> bool:
     return math.isclose(saldo, 0.0, abs_tol=1e-9)
+
 
 def _saldo_disponivel(conta: Conta) -> float:
     '''Saldo que pode ser retirado (na corrente, inclui o cheque especial).'''
     if isinstance(conta, ContaCorrente):
         return round(conta.saldo + conta.limite_cheque_especial, 2)
     return conta.saldo
+
 
 class Controladora:
     '''
@@ -49,8 +54,8 @@ class Controladora:
         return self.__banco.nome_do_banco
 
     @staticmethod
-    def validar_texto(valor: str, campo: str, min_tam: int = 1) -> str:
-        texto = str(valor).strip()
+    def validar_texto(valor: Optional[str], campo: str, min_tam: int = 1) -> str:
+        texto = "" if valor is None else str(valor).strip()
         if len(texto) < min_tam:
             raise ErroBanco(f"{campo}: informe pelo menos {min_tam} caractere(s).")
         return texto
@@ -63,15 +68,15 @@ class Controladora:
         return cpf
 
     @staticmethod
-    def validar_email(valor: str) -> str:
-        email = str(valor).strip()
+    def validar_email(valor: Optional[str]) -> str:
+        email = "" if valor is None else str(valor).strip()
         if not re.match(r"^[\w\.-]+@[\w\.-]+\.\w{2,}$", email):
             raise ErroBanco("E-mail inválido (exemplo: nome@dominio.com).")
         return email
 
     @staticmethod
-    def validar_data_nascimento(valor: str) -> str:
-        texto = str(valor).strip()
+    def validar_data_nascimento(valor: Optional[str]) -> str:
+        texto = "" if valor is None else str(valor).strip()
         try:
             data = datetime.strptime(texto, "%d/%m/%Y")
         except ValueError:
@@ -81,15 +86,15 @@ class Controladora:
         return texto
 
     @staticmethod
-    def validar_cep(valor: str) -> str:
-        cep = re.sub(r"\D", "", str(valor))
+    def validar_cep(valor: Optional[str]) -> str:
+        cep = re.sub(r"\D", "", "" if valor is None else str(valor))
         if len(cep) != 8:
             raise ErroBanco("CEP inválido! Digite os 8 números do CEP.")
         return cep
 
     @staticmethod
-    def validar_uf(valor: str) -> str:
-        uf = str(valor).strip().upper()
+    def validar_uf(valor: Optional[str]) -> str:
+        uf = "" if valor is None else str(valor).strip().upper()
         if len(uf) != 2 or not uf.isalpha():
             raise ErroBanco("UF inválida! Digite a sigla com 2 letras (ex: BA).")
         return uf
@@ -136,7 +141,8 @@ class Controladora:
     def buscar_conta(self, id_conta: str) -> Conta:
         conta = self.__banco.buscar_conta(id_conta)
         if conta is None:
-            raise ErroBanco(f"Conta '{str(id_conta).strip()}' não encontrada.")
+            id_txt = "" if id_conta is None else str(id_conta).strip()
+            raise ErroBanco(f"Conta '{id_txt}' não encontrada.")
         return conta
 
     def contas_do_cliente(self, cpf_cliente: str) -> List[Conta]:
@@ -190,7 +196,7 @@ class Controladora:
         bairro: str, cidade: str, estado: str, cep: str,
     ) -> Cliente:
         '''Cria e registra um novo cliente. Só um gerente pode fazer isso.'''
-        self.__exigir_gerente(cpf_gerente)
+        gerente = self.__exigir_gerente(cpf_gerente)
         nome, cpf_obj, email, data, senha, endereco = self.__validar_dados_usuario(
             nome, cpf, email, data_nascimento, senha,
             rua, numero, bairro, cidade, estado, cep,
@@ -199,7 +205,7 @@ class Controladora:
             raise ErroBanco("Já existe um cliente cadastrado com este CPF.")
 
         cliente = Cliente(nome, cpf_obj, email, data, senha, endereco)
-        if not self.__banco.add_cliente(cliente):
+        if not gerente.cadastrar_cliente(self.__banco, cliente):
             raise ErroBanco("Não foi possível cadastrar o cliente.")
         return cliente
 
@@ -213,8 +219,9 @@ class Controladora:
         cadastrado sem login (cpf_gerente=None); depois disso, só um gerente
         logado pode cadastrar outro.
         '''
+        gerente_responsavel: Optional[Gerente] = None
         if self.existe_gerente():
-            self.__exigir_gerente(cpf_gerente)
+            gerente_responsavel = self.__exigir_gerente(cpf_gerente)
         nome, cpf_obj, email, data, senha, endereco = self.__validar_dados_usuario(
             nome, cpf, email, data_nascimento, senha,
             rua, numero, bairro, cidade, estado, cep,
@@ -223,57 +230,57 @@ class Controladora:
         if self.__banco.buscar_gerente(cpf_obj.numero) is not None:
             raise ErroBanco("Já existe um gerente cadastrado com este CPF.")
 
-        gerente = Gerente(nome, cpf_obj, email, data, senha, endereco, matricula)
-        if not self.__banco.add_gerente(gerente):
+        novo_gerente = Gerente(nome, cpf_obj, email, data, senha, endereco, matricula)
+        sucesso = (
+            gerente_responsavel.cadastrar_gerente(self.__banco, novo_gerente)
+            if gerente_responsavel is not None
+            else self.__banco.add_gerente(novo_gerente)
+        )
+        if not sucesso:
             raise ErroBanco("Não foi possível cadastrar o gerente.")
-        return gerente
+        return novo_gerente
 
     def abrir_conta(
         self, cpf_gerente: str, cpf_titular: str, id_conta: str, tipo: str
     ) -> Conta:
         '''
         Abre uma conta (corrente ou poupança) para um cliente. A controladora
-        confere se o titular existe, instancia a conta e a vincula ao cliente.
+        valida os dados e delega a abertura ao gerente autenticado.
         '''
-        self.__exigir_gerente(cpf_gerente)
+        gerente = self.__exigir_gerente(cpf_gerente)
         titular = self.buscar_cliente(cpf_titular)
         id_limpo = self.validar_texto(id_conta, "ID da conta", 2)
         if self.__banco.buscar_conta(id_limpo) is not None:
             raise ErroBanco("Já existe uma conta com este ID. Escolha outro.")
 
-        tipo_normalizado = str(tipo).strip().lower()
-        if tipo_normalizado == "corrente":
-            conta: Conta = ContaCorrente(id=id_limpo, titular=titular)
-        elif tipo_normalizado in ("poupanca", "poupança"):
-            conta = ContaPoupanca(id=id_limpo, titular=titular)
-        else:
+        tipo_normalizado = "" if tipo is None else str(tipo).strip().lower()
+        if tipo_normalizado not in ("corrente", "poupanca", "poupança"):
             raise ErroBanco("Tipo de conta inválido. Use corrente ou poupança.")
 
-        if not self.__banco.add_conta(conta):
+        conta = gerente.abrir_conta(self.__banco, titular, id_limpo, tipo_normalizado)
+        if conta is None:
             raise ErroBanco("Não foi possível abrir a conta.")
-        titular.add_conta(conta)
         return conta
 
     def encerrar_conta(self, cpf_gerente: str, id_conta: str) -> Conta:
         '''Encerra uma conta, desde que o saldo esteja zerado.'''
-        self.__exigir_gerente(cpf_gerente)
+        gerente = self.__exigir_gerente(cpf_gerente)
         conta = self.buscar_conta(id_conta)
         if not _saldo_zerado(conta.saldo):
             raise ErroBanco(
                 f"Não foi possível encerrar: a conta {conta.id} ainda tem saldo "
                 f"(R$ {conta.saldo:.2f}). O saldo precisa estar zerado."
             )
-        if not self.__banco.remover_conta(conta.id):
+        if not gerente.encerrar_conta(self.__banco, conta.id):
             raise ErroBanco("Não foi possível encerrar a conta.")
         return conta
 
     def remover_cliente(self, cpf_gerente: str, cpf_cliente: str) -> Cliente:
         '''
-        Remove um cliente. A controladora sabe que o cliente possui contas:
-        primeiro confere se todas estão zeradas, depois remove as contas e só
-        então remove o cliente.
+        Remove um cliente e todas as suas contas, desde que todas estejam
+        com saldo zerado.
         '''
-        self.__exigir_gerente(cpf_gerente)
+        gerente = self.__exigir_gerente(cpf_gerente)
         cliente = self.buscar_cliente(cpf_cliente)
 
         com_saldo = [c for c in cliente.listar_contas() if not _saldo_zerado(c.saldo)]
@@ -284,9 +291,7 @@ class Controladora:
                 "ainda tem(têm) saldo. Todas as contas precisam estar zeradas."
             )
 
-        for conta in cliente.listar_contas():      # 1º: as contas
-            self.__banco.remover_conta(conta.id)
-        if not self.__banco.remover_cliente(cliente.cpf.numero):   # 2º: o cliente
+        if not gerente.remover_cliente(self.__banco, cliente.cpf.numero):
             raise ErroBanco("Não foi possível remover o cliente.")
         return cliente
 
